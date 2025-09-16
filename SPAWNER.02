@@ -1,0 +1,673 @@
+-- AWSHub Pet Spawner (Enhanced) — patched & safer
+-- Notes: guard against missing Rayfield/OriginalSpawner, fix small bugs, add safety checks.
+
+-- Load Rayfield UI
+local Rayfield_ok, Rayfield = pcall(function()
+   return loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+end)
+
+if not Rayfield_ok then
+   warn("[AWSHub] Failed to load Rayfield UI library.")
+end
+
+-- Create Window (if Rayfield loaded)
+local Window = Rayfield and Rayfield:CreateWindow({
+   Name = "AWSHub Pet Spawner",
+   LoadingTitle = "AWSHub Loading...",
+   LoadingSubtitle = "by AWSHub Team",
+   ConfigurationSaving = {
+      Enabled = true,
+      FolderName = "AWSHub",
+      FileName = "PetSpawner"
+   },
+   Discord = {
+      Enabled = false,
+      Invite = "noinvitelink",
+      RememberJoins = true
+   },
+   KeySystem = false
+}) or nil
+
+-- Load Original Spawner safely
+local OriginalSpawner_ok, OriginalSpawner = pcall(function()
+   return loadstring(game:HttpGet("https://gitlab.com/darkdark/dark/-/raw/main/Spawner.lua"))()
+end)
+
+if not OriginalSpawner_ok or type(OriginalSpawner) ~= "table" then
+   warn("[AWSHub] Failed to load Original Spawner. Some actions will be disabled.")
+   OriginalSpawner = {}
+end
+
+-- Helpers
+local function safeNotify(title, content, duration)
+   if not Rayfield or not Window then
+      print(("[AWSHub Notify] %s - %s"):format(title or "Notice", content or ""))
+      return
+   end
+   pcall(function()
+      Rayfield:Notify({
+         Title = title or "AWSHub",
+         Content = content or "",
+         Duration = duration or 3,
+         Image = 4483362458
+      })
+   end)
+end
+
+local function toStringArray(list)
+   local result = {}
+   if type(list) == "table" then
+      for _, v in ipairs(list) do
+         if type(v) == "string" then
+            table.insert(result, v)
+         elseif v ~= nil then
+            table.insert(result, tostring(v))
+         end
+      end
+   end
+   return result
+end
+
+local function filterList(list, query)
+   if type(query) ~= "string" or query == "" then
+      return list
+   end
+   local q = string.lower(query)
+   local filtered = {}
+   for _, item in ipairs(list) do
+      if type(item) == "string" and string.find(string.lower(item), q, 1, true) then
+         table.insert(filtered, item)
+      end
+   end
+   return filtered
+end
+
+local HttpService = game:GetService("HttpService")
+local function jsonEncode(tbl)
+   local ok, res = pcall(function() return HttpService:JSONEncode(tbl) end)
+   return ok and res or nil
+end
+local function jsonDecode(str)
+   local ok, res = pcall(function() return HttpService:JSONDecode(str) end)
+   return ok and res or nil
+end
+
+-- Filesystem helpers (if exploit env supports)
+local hasFS = (type(isfile) == "function" and type(writefile) == "function" and type(readfile) == "function")
+local hasFolder = (type(makefolder) == "function")
+local presetsFolder = "AWSHub"
+local presetsFile = "AWSHub/PetSpawner.json"
+
+local function ensureFolder()
+   if hasFolder then
+      pcall(function() makefolder(presetsFolder) end)
+   end
+end
+
+-- AWSHub API wrapper (safe calls)
+local AWSHub = {}
+
+AWSHub.GetPets = function()
+   if type(OriginalSpawner.GetPets) == "function" then
+      local ok, res = pcall(OriginalSpawner.GetPets)
+      if ok and type(res) == "table" then return toStringArray(res) end
+   end
+   return {}
+end
+
+AWSHub.GetSeeds = function()
+   if type(OriginalSpawner.GetSeeds) == "function" then
+      local ok, res = pcall(OriginalSpawner.GetSeeds)
+      if ok and type(res) == "table" then return toStringArray(res) end
+   end
+   return {}
+end
+
+AWSHub.GetEggs = function()
+   if type(OriginalSpawner.GetEggs) == "function" then
+      local ok, res = pcall(OriginalSpawner.GetEggs)
+      if ok and type(res) == "table" then return toStringArray(res) end
+   end
+   return {}
+end
+
+function AWSHub.SpawnPet(petName, kg, age)
+   if type(OriginalSpawner.SpawnPet) ~= "function" then
+      safeNotify("Spawn Failed!", "Spawner not available.", 3)
+      return false
+   end
+   local ok = pcall(function()
+      OriginalSpawner.SpawnPet(petName, kg, age)
+   end)
+   if ok then
+      safeNotify("Pet Spawned Successfully!", "Pet: " .. tostring(petName) .. " | KG: " .. tostring(kg) .. " | Age: " .. tostring(age), 3)
+      return true
+   else
+      safeNotify("Spawn Failed!", "Failed to spawn " .. tostring(petName), 3)
+      return false
+   end
+end
+
+function AWSHub.SpawnSeed(seedName)
+   if type(OriginalSpawner.SpawnSeed) ~= "function" then
+      safeNotify("Spawn Failed!", "Spawner not available.", 3)
+      return false
+   end
+   local ok = pcall(function()
+      OriginalSpawner.SpawnSeed(seedName)
+   end)
+   if ok then
+      safeNotify("Seed Spawned!", "Successfully spawned: " .. tostring(seedName), 2)
+      return true
+   else
+      safeNotify("Spawn Failed!", "Failed to spawn " .. tostring(seedName), 3)
+      return false
+   end
+end
+
+function AWSHub.SpawnEgg(eggName)
+   if type(OriginalSpawner.SpawnEgg) ~= "function" then
+      safeNotify("Spawn Failed!", "Spawner not available.", 3)
+      return false
+   end
+   local ok = pcall(function()
+      OriginalSpawner.SpawnEgg(eggName)
+   end)
+   if ok then
+      safeNotify("Egg Spawned!", "Successfully spawned: " .. tostring(eggName), 2)
+      return true
+   else
+      safeNotify("Spawn Failed!", "Failed to spawn " .. tostring(eggName), 3)
+      return false
+   end
+end
+
+function AWSHub.Spin(item)
+   if type(OriginalSpawner.Spin) ~= "function" then
+      safeNotify("Spin Failed!", "Spin not available.", 3)
+      return false
+   end
+   local ok = pcall(function()
+      OriginalSpawner.Spin(item)
+   end)
+   if ok then
+      safeNotify("Spin Complete!", "Spun: " .. tostring(item), 2)
+      return true
+   else
+      safeNotify("Spin Failed!", "Unable to spin: " .. tostring(item), 3)
+      return false
+   end
+end
+
+-- UI Creation (if Rayfield loaded)
+local PetTab, SeedTab, EggTab, UtilityTab
+if Window then
+   PetTab = Window:CreateTab("🐾 Pet Spawner", 4483362458)
+   SeedTab = Window:CreateTab("🌱 Seed Spawner", 4483362458)
+   EggTab = Window:CreateTab("🥚 Egg Spawner", 4483362458)
+   UtilityTab = Window:CreateTab("⚙️ Utilities", 4483362458)
+end
+
+-- Safe creators for optional controls across Rayfield variants
+local function createInput(tab, props)
+   if not tab then return nil end
+   local creators = {"CreateInput", "CreateTextbox", "CreateBox"}
+   for _, name in ipairs(creators) do
+      local fn = tab[name]
+      if type(fn) == "function" then
+         local ok, element = pcall(function() return fn(tab, props) end)
+         if ok then return element end
+      end
+   end
+   return nil
+end
+
+local function createToggle(tab, props)
+   if not tab then return nil end
+   local fn = tab.CreateToggle
+   if type(fn) == "function" then
+      local ok, element = pcall(function() return fn(tab, props) end)
+      if ok then return element end
+   end
+   return nil
+end
+
+-- Data caches and selections
+local allPets = AWSHub.GetPets()
+local allSeeds = AWSHub.GetSeeds()
+local allEggs = AWSHub.GetEggs()
+
+local filteredPets = allPets
+local filteredSeeds = allSeeds
+local filteredEggs = allEggs
+
+local selectedPet = allPets[1] or "Raccoon"
+local petKG = 1
+local petAge = 1
+
+local selectedSeed = allSeeds[1] or "Candy Blossom"
+local selectedEgg = allEggs[1] or "Night Egg"
+
+-- Controls handles
+local PetDropdown, SeedDropdown, EggDropdown
+local KGSlider, AgeSlider
+local AutoToggle, IntervalSlider, RandomizeToggle
+local QuantitySlider
+
+-- Sections
+if PetTab then PetTab:CreateSection("Pet Spawning") end
+if SeedTab then SeedTab:CreateSection("Seed Spawning") end
+if EggTab then EggTab:CreateSection("Egg Spawning") end
+if UtilityTab then UtilityTab:CreateSection("Utilities") end
+
+-- Pet filter
+local petFilter = createInput(PetTab, {
+   Name = "Filter Pets",
+   PlaceholderText = "Type to filter...",
+   RemoveTextAfterFocusLost = false,
+   Callback = function(text)
+      filteredPets = filterList(allPets, text or "")
+      if PetDropdown and type(PetDropdown.Refresh) == "function" then
+         pcall(function() PetDropdown:Refresh(filteredPets, true) end)
+      end
+      if #filteredPets > 0 then
+         if not table.find(filteredPets, selectedPet) then
+            selectedPet = filteredPets[1]
+         end
+      end
+   end
+})
+
+-- Pet dropdown + sliders + actions
+if PetTab then
+   PetDropdown = PetTab:CreateDropdown({
+      Name = "Select Pet",
+      Options = filteredPets,
+      CurrentOption = {selectedPet},
+      MultipleOptions = false,
+      Flag = "PetDropdown",
+      Callback = function(option)
+         if type(option) == "table" then
+            selectedPet = option[1]
+         else
+            selectedPet = option
+         end
+      end,
+   })
+
+   KGSlider = PetTab:CreateSlider({
+      Name = "Pet KG",
+      Range = {1, 100},
+      Increment = 1,
+      Suffix = "KG",
+      CurrentValue = petKG,
+      Flag = "KGSlider",
+      Callback = function(value)
+         petKG = tonumber(value) or petKG
+      end,
+   })
+
+   AgeSlider = PetTab:CreateSlider({
+      Name = "Pet Age",
+      Range = {1, 100},
+      Increment = 1,
+      Suffix = "Age",
+      CurrentValue = petAge,
+      Flag = "AgeSlider",
+      Callback = function(value)
+         petAge = tonumber(value) or petAge
+      end,
+   })
+
+   PetTab:CreateButton({
+      Name = "🐾 Spawn Pet",
+      Callback = function()
+         AWSHub.SpawnPet(selectedPet, petKG, petAge)
+      end,
+   })
+
+   QuantitySlider = PetTab:CreateSlider({
+      Name = "Quantity (Spawn xN)",
+      Range = {1, 50},
+      Increment = 1,
+      Suffix = "x",
+      CurrentValue = 1,
+      Flag = "PetQtySlider",
+      Callback = function(_) end,
+   })
+
+   PetTab:CreateButton({
+      Name = "🐾 Spawn xN",
+      Callback = function()
+         local qty = 1
+         if QuantitySlider and QuantitySlider.CurrentValue then
+            qty = tonumber(QuantitySlider.CurrentValue) or 1
+         end
+         qty = math.max(1, qty)
+         -- gentle rate-limit: small wait and stop early if spawner missing
+         for i = 1, qty do
+            local ok = AWSHub.SpawnPet(selectedPet, petKG, petAge)
+            task.wait(0.06) -- configurable minor pause
+            if not ok then break end
+         end
+      end,
+   })
+end
+
+-- Seed filter + controls
+local seedFilter = createInput(SeedTab, {
+   Name = "Filter Seeds",
+   PlaceholderText = "Type to filter...",
+   RemoveTextAfterFocusLost = false,
+   Callback = function(text)
+      filteredSeeds = filterList(allSeeds, text or "")
+      if SeedDropdown and type(SeedDropdown.Refresh) == "function" then
+         pcall(function() SeedDropdown:Refresh(filteredSeeds, true) end)
+      end
+      if #filteredSeeds > 0 then
+         if not table.find(filteredSeeds, selectedSeed) then
+            selectedSeed = filteredSeeds[1]
+         end
+      end
+   end
+})
+
+if SeedTab then
+   SeedDropdown = SeedTab:CreateDropdown({
+      Name = "Select Seed",
+      Options = filteredSeeds,
+      CurrentOption = {selectedSeed},
+      MultipleOptions = false,
+      Flag = "SeedDropdown",
+      Callback = function(option)
+         if type(option) == "table" then
+            selectedSeed = option[1]
+         else
+            selectedSeed = option
+         end
+      end,
+   })
+
+   SeedTab:CreateButton({
+      Name = "🌱 Spawn Seed",
+      Callback = function()
+         AWSHub.SpawnSeed(selectedSeed)
+      end,
+   })
+end
+
+-- Egg filter + controls
+local eggFilter = createInput(EggTab, {
+   Name = "Filter Eggs",
+   PlaceholderText = "Type to filter...",
+   RemoveTextAfterFocusLost = false,
+   Callback = function(text)
+      filteredEggs = filterList(allEggs, text or "")
+      if EggDropdown and type(EggDropdown.Refresh) == "function" then
+         pcall(function() EggDropdown:Refresh(filteredEggs, true) end)
+      end
+      if #filteredEggs > 0 then
+         if not table.find(filteredEggs, selectedEgg) then
+            selectedEgg = filteredEggs[1]
+         end
+      end
+   end
+})
+
+if EggTab then
+   EggDropdown = EggTab:CreateDropdown({
+      Name = "Select Egg",
+      Options = filteredEggs,
+      CurrentOption = {selectedEgg},
+      MultipleOptions = false,
+      Flag = "EggDropdown",
+      Callback = function(option)
+         if type(option) == "table" then
+            selectedEgg = option[1]
+         else
+            selectedEgg = option
+         end
+      end,
+   })
+
+   EggTab:CreateButton({
+      Name = "🥚 Spawn Egg",
+      Callback = function()
+         AWSHub.SpawnEgg(selectedEgg)
+      end,
+   })
+end
+
+-- Utility: Spin + Refresh + Quick Spawn
+if UtilityTab then
+   UtilityTab:CreateButton({
+      Name = "🌻 Spin Sunflower",
+      Callback = function()
+         AWSHub.Spin("Sunflower")
+      end,
+   })
+
+   UtilityTab:CreateButton({
+      Name = "🔄 Refresh Lists",
+      Callback = function()
+         allPets = AWSHub.GetPets()
+         allSeeds = AWSHub.GetSeeds()
+         allEggs = AWSHub.GetEggs()
+         filteredPets = allPets
+         filteredSeeds = allSeeds
+         filteredEggs = allEggs
+         if PetDropdown and type(PetDropdown.Refresh) == "function" then pcall(function() PetDropdown:Refresh(filteredPets, true) end) end
+         if SeedDropdown and type(SeedDropdown.Refresh) == "function" then pcall(function() SeedDropdown:Refresh(filteredSeeds, true) end) end
+         if EggDropdown and type(EggDropdown.Refresh) == "function" then pcall(function() EggDropdown:Refresh(filteredEggs, true) end) end
+         safeNotify("Lists Refreshed!", "All item lists have been updated", 2)
+      end,
+   })
+
+   UtilityTab:CreateButton({
+      Name = "⚡ Quick Spawn (Random Pet)",
+      Callback = function()
+         local pets = AWSHub.GetPets()
+         if #pets == 0 then
+            safeNotify("Quick Spawn Failed", "No pets available", 3)
+            return
+         end
+         local randomPet = pets[math.random(1, #pets)]
+         local randomKG = math.random(1, 50)
+         local randomAge = math.random(1, 30)
+         AWSHub.SpawnPet(randomPet, randomKG, randomAge)
+      end,
+   })
+end
+
+-- Auto-spawn controls
+local autoSpawnEnabled = false
+local autoSpawnNonce = 0
+local autoInterval = 1.0
+local autoRandomize = false
+
+local function startAutoSpawn()
+   autoSpawnNonce += 1
+   local thisNonce = autoSpawnNonce
+   task.spawn(function()
+      while autoSpawnEnabled and thisNonce == autoSpawnNonce do
+         local pet = selectedPet
+         local kg = petKG
+         local age = petAge
+         if autoRandomize then
+            local pets = (#filteredPets > 0 and filteredPets) or AWSHub.GetPets()
+            if #pets > 0 then
+               pet = pets[math.random(1, #pets)]
+            end
+            kg = math.random(1, 50)
+            age = math.random(1, 30)
+         end
+         local ok = AWSHub.SpawnPet(pet, kg, age)
+         if not ok then
+            -- stop auto if spawn function missing or failing persistently
+            autoSpawnEnabled = false
+            safeNotify("Auto-Spawn Stopped", "Spawner unavailable or failed.", 3)
+            break
+         end
+         local step = tonumber(autoInterval) or 1.0
+         if step < 0.05 then step = 0.05 end
+         local elapsed = 0
+         while elapsed < step and autoSpawnEnabled and thisNonce == autoSpawnNonce do
+            task.wait(0.05)
+            elapsed += 0.05
+         end
+      end
+   end)
+end
+
+if UtilityTab then
+   AutoToggle = createToggle(UtilityTab, {
+      Name = "Auto-Spawn Pet",
+      CurrentValue = false,
+      Flag = "AutoSpawnToggle",
+      Callback = function(value)
+         autoSpawnEnabled = value and true or false
+         if autoSpawnEnabled then
+            startAutoSpawn()
+            safeNotify("Auto-Spawn Enabled", "Spawning pets automatically", 2)
+         else
+            autoSpawnNonce += 1
+            safeNotify("Auto-Spawn Disabled", "Stopped auto spawning", 2)
+         end
+      end,
+   })
+
+   IntervalSlider = UtilityTab:CreateSlider({
+      Name = "Auto-Spawn Interval (sec)",
+      Range = {0, 10},
+      Increment = 0.1,
+      Suffix = "s",
+      CurrentValue = 1.0,
+      Flag = "AutoInterval",
+      Callback = function(value)
+         autoInterval = math.max(0, tonumber(value) or 1.0)
+      end,
+   })
+
+   RandomizeToggle = createToggle(UtilityTab, {
+      Name = "Randomize Pet/KG/Age (Auto-Spawn)",
+      CurrentValue = false,
+      Flag = "AutoRandomize",
+      Callback = function(value)
+         autoRandomize = value and true or false
+      end,
+   })
+end
+
+-- Presets save/load
+local function gatherPreset()
+   return {
+      selectedPet = selectedPet,
+      petKG = petKG,
+      petAge = petAge,
+      selectedSeed = selectedSeed,
+      selectedEgg = selectedEgg,
+      autoInterval = autoInterval,
+      autoRandomize = autoRandomize,
+   }
+end
+
+local function applyPreset(p)
+   if type(p) ~= "table" then return end
+   if type(p.selectedPet) == "string" then
+      selectedPet = p.selectedPet
+      if PetDropdown and type(PetDropdown.Set) == "function" then
+         pcall(function() PetDropdown:Set({selectedPet}) end)
+      end
+   end
+   if type(p.petKG) == "number" and KGSlider and type(KGSlider.Set) == "function" then
+      pcall(function() KGSlider:Set(p.petKG) end)
+      petKG = p.petKG
+   end
+   if type(p.petAge) == "number" and AgeSlider and type(AgeSlider.Set) == "function" then
+      pcall(function() AgeSlider:Set(p.petAge) end)
+      petAge = p.petAge
+   end
+   if type(p.selectedSeed) == "string" then
+      selectedSeed = p.selectedSeed
+      if SeedDropdown and type(SeedDropdown.Set) == "function" then
+         pcall(function() SeedDropdown:Set({selectedSeed}) end)
+      end
+   end
+   if type(p.selectedEgg) == "string" then
+      selectedEgg = p.selectedEgg
+      if EggDropdown and type(EggDropdown.Set) == "function" then
+         pcall(function() EggDropdown:Set({selectedEgg}) end)
+      end
+   end
+   if type(p.autoInterval) == "number" and IntervalSlider and type(IntervalSlider.Set) == "function" then
+      pcall(function() IntervalSlider:Set(p.autoInterval) end)
+      autoInterval = p.autoInterval
+   end
+   if type(p.autoRandomize) == "boolean" and RandomizeToggle and type(RandomizeToggle.Set) == "function" then
+      pcall(function() RandomizeToggle:Set(p.autoRandomize) end)
+      autoRandomize = p.autoRandomize
+   end
+end
+
+if UtilityTab then
+   UtilityTab:CreateSection("Presets")
+
+   UtilityTab:CreateButton({
+      Name = "💾 Save Preset",
+      Callback = function()
+         if not hasFS then
+            safeNotify("Presets Unavailable", "Your environment does not support file I/O.", 3)
+            return
+         end
+         ensureFolder()
+         local data = gatherPreset()
+         local json = jsonEncode(data)
+         if not json then
+            safeNotify("Save Failed", "Could not encode preset.", 3)
+            return
+         end
+         local ok = pcall(function() writefile(presetsFile, json) end)
+         if ok then
+            safeNotify("Preset Saved", "Settings saved to " .. presetsFile, 3)
+         else
+            safeNotify("Save Failed", "Unable to write preset file.", 3)
+         end
+      end,
+   })
+
+   UtilityTab:CreateButton({
+      Name = "📂 Load Preset",
+      Callback = function()
+         if not hasFS then
+            safeNotify("Presets Unavailable", "Your environment does not support file I/O.", 3)
+            return
+         end
+         if not isfile(presetsFile) then
+            safeNotify("No Preset", "Preset file not found.", 3)
+            return
+         end
+         local ok, json = pcall(function() return readfile(presetsFile) end)
+         if not ok or type(json) ~= "string" then
+            safeNotify("Load Failed", "Could not read preset.", 3)
+            return
+         end
+         local preset = jsonDecode(json)
+         if not preset then
+            safeNotify("Load Failed", "Invalid preset format.", 3)
+            return
+         end
+         applyPreset(preset)
+         safeNotify("Preset Loaded", "Settings restored.", 3)
+      end,
+   })
+end
+
+-- Load function for compatibility
+function AWSHub.Load()
+   safeNotify("AWSHub Pet Spawner", "Successfully loaded! Welcome to AWSHub", 4)
+end
+
+-- Auto-load the UI
+AWSHub.Load()
+
+return AWSHub
